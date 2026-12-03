@@ -323,7 +323,74 @@ async function buildOffscreenInvoiceElement(
       </tbody>
     </table>
 
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-top: 16px;">
+    ${
+      invoice.mealComponents && invoice.mealComponents.length > 0
+        ? `<div style="margin-top: 12px; border: 1px solid ${
+            accent.hex
+          }45;">
+            <div style="background: ${
+              accent.secondaryHex
+            }; color: #fff; padding: 5px 10px; font-size: 10.5px; font-weight: 700; display: flex; justify-content: space-between;">
+              <span>أولاً: تفاصيل ومكونات الوجبة اليومية</span>
+              <span style="font-family: monospace; font-size: 9.5px;">DAILY MEAL SPECIFICATION</span>
+            </div>
+            <table style="width: 100%; border-collapse: collapse; text-align: right; font-size: 11px;">
+              <thead>
+                <tr style="background: ${accent.softBg}; color: ${
+                  accent.hex
+                }; border-bottom: 1px solid ${accent.hex}35;">
+                  <th style="padding: 5px 8px; width: 42px; text-align: center; border-left: 1px solid #e2e8f0;">م</th>
+                  <th style="padding: 5px 10px; border-left: 1px solid #e2e8f0;">الصنف الغذائي</th>
+                  <th style="padding: 5px 10px; width: 38%;">الوزن / الكمية</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${invoice.mealComponents
+                  .map(
+                    (comp, idx) => `
+                  <tr style="border-bottom: 1px solid #e2e8f0;">
+                    <td style="padding: 5px 8px; text-align: center; font-family: monospace; border-left: 1px solid #e2e8f0;">${
+                      idx + 1
+                    }</td>
+                    <td style="padding: 5px 10px; font-weight: 600; color: #0f172a; border-left: 1px solid #e2e8f0;">${escapeHtml(
+                      comp.item || '—'
+                    )}</td>
+                    <td style="padding: 5px 10px; color: #334155;">${escapeHtml(
+                      comp.quantityOrWeight || '—'
+                    )}</td>
+                  </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+            ${
+              invoice.supplyScheduleNote
+                ? `<div style="padding: 6px 10px; border-top: 1px solid ${
+                    accent.hex
+                  }35; background: ${accent.softBg}; font-size: 10.5px;">
+                    <strong style="color: ${
+                      accent.hex
+                    };">ثانياً: الكميات ودورية التوريد:</strong> ${escapeHtml(
+                      invoice.supplyScheduleNote
+                    )}
+                  </div>`
+                : ''
+            }
+          </div>`
+        : invoice.supplyScheduleNote
+          ? `<div style="margin-top: 12px; padding: 6px 10px; border: 1px solid ${
+              accent.hex
+            }35; background: ${accent.softBg}; font-size: 10.5px;">
+              <strong style="color: ${
+                accent.hex
+              };">بيان الكميات ودورية التوريد:</strong> ${escapeHtml(
+                invoice.supplyScheduleNote
+              )}
+            </div>`
+          : ''
+    }
+
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-top: 14px;">
       <div style="flex: 1; font-size: 10.5px; color: #475569; line-height: 1.65;">
         <div><strong>الحسابات البنكية وشروط السداد:</strong></div>
         <div style="white-space: pre-line;">${escapeHtml(
@@ -372,13 +439,67 @@ async function buildOffscreenInvoiceElement(
         <div style="display: flex; justify-content: space-between; padding-top: 7px; margin-top: 6px; border-top: 1px solid ${
           accent.hex
         }; font-weight: 700; font-size: 13px; color: ${accent.hex};">
-          <span>الإجمالي النهائي</span>
+          <span>${
+            invoice.docType === 'quote'
+              ? 'إجمالي العرض التجاري'
+              : 'الإجمالي النهائي'
+          }</span>
           <span style="font-family: monospace; direction: ltr;">${escapeHtml(
             formatCurrency(totals.total, invoice.currency)
           )}</span>
         </div>
+        ${
+          invoice.vatExclusionNote
+            ? `<div style="margin-top: 6px; padding-top: 5px; border-top: 1px solid #cbd5e1; font-size: 10px; font-weight: 700; color: #92400e;">${escapeHtml(
+                invoice.vatExclusionNote
+              )}</div>`
+            : ''
+        }
       </div>
     </div>
+
+    ${
+      (invoice.supplierCommitments && invoice.supplierCommitments.length > 0) ||
+      invoice.closingStatement
+        ? `<div style="margin-top: 12px; border: 1px solid ${
+            accent.hex
+          }45;">
+            ${
+              invoice.supplierCommitments &&
+              invoice.supplierCommitments.length > 0
+                ? `<div style="padding: 8px 12px; background: #fff;">
+                    <div style="font-size: 10.5px; font-weight: 700; color: ${
+                      accent.hex
+                    }; margin-bottom: 5px;">رابعاً: التزامات الشركة الموردة</div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; font-size: 10px; color: #1e293b;">
+                      ${invoice.supplierCommitments
+                        .map(
+                          (c) =>
+                            `<div><strong style="color: #14532D;">✓</strong> ${escapeHtml(
+                              c
+                            )}</div>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>`
+                : ''
+            }
+            ${
+              invoice.closingStatement
+                ? `<div style="padding: 7px 12px; border-top: 1px solid ${
+                    accent.hex
+                  }35; background: ${
+                    accent.softBg
+                  }; font-size: 10.5px; font-weight: 600; color: ${
+                    accent.darkHex
+                  }; text-align: center;">«${escapeHtml(
+                    invoice.closingStatement
+                  )}»</div>`
+                : ''
+            }
+          </div>`
+        : ''
+    }
 
     ${
       invoice.showElectronicSignature
@@ -411,10 +532,9 @@ async function buildOffscreenInvoiceElement(
   return wrapper;
 }
 
-export async function exportElementToPdf(
-  element: HTMLElement,
-  filenameBase: string
-): Promise<void> {
+export async function generatePdfBlobFromElement(
+  element: HTMLElement
+): Promise<Blob> {
   let dataUrl: string;
   try {
     dataUrl = await toPng(element, {
@@ -461,10 +581,52 @@ export async function exportElementToPdf(
     heightLeft -= pageH;
   }
 
+  return doc.output('blob');
+}
+
+export async function exportElementToPdf(
+  element: HTMLElement,
+  filenameBase: string
+): Promise<void> {
+  const blob = await generatePdfBlobFromElement(element);
   const safeFilename = (filenameBase || 'document')
     .replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '_')
     .trim();
-  doc.save(`${safeFilename}.pdf`);
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${safeFilename}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export async function exportInvoiceToPdfBlob(
+  invoice: Invoice,
+  previewElement?: HTMLElement | null
+): Promise<{blob: Blob; fileName: string}> {
+  let target = previewElement ?? null;
+  let tempNode: HTMLElement | null = null;
+
+  if (!target) {
+    tempNode = await buildOffscreenInvoiceElement(invoice);
+    document.body.appendChild(tempNode);
+    target = tempNode;
+  }
+
+  try {
+    const blob = await generatePdfBlobFromElement(target);
+    const safeFilename = (invoice.invoiceNumber || 'document')
+      .replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '_')
+      .trim();
+    return {blob, fileName: `${safeFilename}.pdf`};
+  } finally {
+    if (tempNode && tempNode.parentNode) {
+      tempNode.parentNode.removeChild(tempNode);
+    }
+  }
 }
 
 export async function exportInvoiceToPdf(

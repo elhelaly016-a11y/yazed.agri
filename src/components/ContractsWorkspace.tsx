@@ -1,5 +1,13 @@
 import {useMemo, useRef, useState} from 'react';
-import {Check, Download, Plus, Printer, Trash2} from 'lucide-react';
+import {User} from 'firebase/auth';
+import {
+  Check,
+  CloudUpload,
+  Download,
+  Plus,
+  Printer,
+  Trash2,
+} from 'lucide-react';
 import {CONTRACT_TEMPLATES} from '../data/seedContracts';
 import {
   ACCENT_COLORS,
@@ -21,14 +29,25 @@ import {
   formatDateShort,
   getTodayIso,
 } from '../utils/invoiceMath';
-import {exportElementToPdf} from '../utils/pdfExport';
+import {uploadPdfToGoogleDrive} from '../utils/googlePicker';
+import {
+  exportElementToPdf,
+  generatePdfBlobFromElement,
+} from '../utils/pdfExport';
 import {BillOfLadingHeader} from './BillOfLadingHeader';
+import {DriveAttachmentsSection} from './DriveAttachmentsSection';
+import {DriveConfirmModal} from './DriveConfirmModal';
 import {ElectronicSignatureBlock} from './ElectronicSignatureBlock';
 
 interface ContractsWorkspaceProps {
   contracts: ContractDocument[];
   activeContractId: string;
   sender: SenderProfile;
+  googleUser: User | null;
+  accessToken: string | null;
+  isSigningIn: boolean;
+  onGoogleSignIn: () => Promise<string | null>;
+  onGoogleSignOut: () => Promise<void>;
   onSelectContract: (id: string) => void;
   onCreateContract: (newDoc: ContractDocument) => void;
   onUpdateContract: (updated: ContractDocument) => void;
@@ -44,6 +63,11 @@ export function ContractsWorkspace({
   contracts,
   activeContractId,
   sender,
+  googleUser,
+  accessToken,
+  isSigningIn,
+  onGoogleSignIn,
+  onGoogleSignOut,
   onSelectContract,
   onCreateContract,
   onUpdateContract,
@@ -51,6 +75,10 @@ export function ContractsWorkspace({
 }: ContractsWorkspaceProps) {
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState(false);
+  const [confirmSaveDrive, setConfirmSaveDrive] = useState(false);
+  const [savingDrive, setSavingDrive] = useState(false);
+  const [savedDrive, setSavedDrive] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
   const [logoError, setLogoError] = useState(false);
   const sheetRef = useRef<HTMLElement>(null);
 
@@ -156,6 +184,57 @@ export function ContractsWorkspace({
       setTimeout(() => setExported(false), 2000);
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleRequestSaveToDrive = async () => {
+    setDriveError(null);
+    let token = accessToken;
+    if (!token) {
+      token = await onGoogleSignIn();
+      if (!token) return;
+    }
+    setConfirmSaveDrive(true);
+  };
+
+  const handleConfirmSaveToDrive = async () => {
+    if (!sheetRef.current) return;
+    setDriveError(null);
+    let token = accessToken;
+    if (!token) {
+      token = await onGoogleSignIn();
+      if (!token) {
+        setConfirmSaveDrive(false);
+        return;
+      }
+    }
+
+    setSavingDrive(true);
+    try {
+      const blob = await generatePdfBlobFromElement(sheetRef.current);
+      const uploaded = await uploadPdfToGoogleDrive({
+        accessToken: token,
+        blob,
+        fileName: activeDoc.docNumber || 'contract_document',
+        description: `${activeDoc.title} — ${activeDoc.partyBName || 'عقد رسمي'}`,
+      });
+      onUpdateContract({
+        ...activeDoc,
+        driveAttachments: [...(activeDoc.driveAttachments ?? []), uploaded],
+        updatedAt: new Date().toISOString(),
+      });
+      setConfirmSaveDrive(false);
+      setSavedDrive(true);
+      setTimeout(() => setSavedDrive(false), 2500);
+    } catch (err) {
+      setDriveError(
+        err instanceof Error
+          ? err.message
+          : 'تعذّر حفظ العقد في Google Drive.'
+      );
+      setConfirmSaveDrive(false);
+    } finally {
+      setSavingDrive(false);
     }
   };
 
@@ -573,6 +652,24 @@ export function ContractsWorkspace({
             ))}
           </div>
         </div>
+
+        <hr className="border-slate-200" />
+
+        <DriveAttachmentsSection
+          attachments={activeDoc.driveAttachments ?? []}
+          googleUser={googleUser}
+          accessToken={accessToken}
+          isSigningIn={isSigningIn}
+          onSignIn={onGoogleSignIn}
+          onSignOut={onGoogleSignOut}
+          onChangeAttachments={(next) =>
+            onUpdateContract({
+              ...activeDoc,
+              driveAttachments: next,
+              updatedAt: new Date().toISOString(),
+            })
+          }
+        />
       </div>
 
       {/* Right Pane: Live Print-Ready Contract Preview */}
@@ -660,8 +757,49 @@ export function ContractsWorkspace({
                 </>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                void handleRequestSaveToDrive();
+              }}
+              disabled={savingDrive}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0B2545] bg-[#EFF4F9] border border-[#1D4E89]/30 rounded-lg hover:bg-sky-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              {savedDrive ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  <span className="text-emerald-800">حُفظ في Drive</span>
+                </>
+              ) : (
+                <>
+                  <CloudUpload className="w-3.5 h-3.5" />
+                  <span>حفظ في Drive</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
+
+        {driveError && (
+          <div className="no-print mb-3 px-3 py-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+            {driveError}
+          </div>
+        )}
+
+        <DriveConfirmModal
+          open={confirmSaveDrive}
+          mode="upload"
+          title="تأكيد الحفظ في Google Drive"
+          description="هل تريد إنشاء وحفظ نسخة PDF من هذا العقد أو الملف الرسمي داخل حساب Google Drive الخاص بك؟"
+          targetName={`${activeDoc.docNumber || 'contract_document'}.pdf`}
+          busy={savingDrive}
+          onConfirm={() => {
+            void handleConfirmSaveToDrive();
+          }}
+          onCancel={() => {
+            if (!savingDrive) setConfirmSaveDrive(false);
+          }}
+        />
 
         <article
           ref={sheetRef}

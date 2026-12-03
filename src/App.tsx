@@ -1,6 +1,8 @@
 import {useEffect, useMemo, useState} from 'react';
-import {Eye, PenLine, Plus} from 'lucide-react';
+import {User} from 'firebase/auth';
+import {Eye, LogOut, PenLine, Plus} from 'lucide-react';
 import {ContractsWorkspace} from './components/ContractsWorkspace';
+import {GoogleSignInButton} from './components/GoogleSignInButton';
 import {InvoiceEditor} from './components/InvoiceEditor';
 import {InvoicePreview} from './components/InvoicePreview';
 import {InvoiceTracker, StatusFilter} from './components/InvoiceTracker';
@@ -11,6 +13,7 @@ import {
   DEFAULT_SENDER_PROFILE,
   EMPTY_EXPORT_DETAILS,
   INITIAL_INVOICES,
+  MARCYRL_QUOTATION_SEED,
 } from './data/seedInvoices';
 import {
   ClientDetails,
@@ -28,6 +31,11 @@ import {
   generateNextDocumentNumber,
   getTodayIso,
 } from './utils/invoiceMath';
+import {
+  googleSignIn,
+  initAuth,
+  logoutGoogle,
+} from './utils/googleAuth';
 
 const STORAGE_INVOICES_KEY = 'natlog_pipeline_docs_v2';
 const STORAGE_SENDER_KEY = 'natlog_pipeline_sender_v2';
@@ -37,12 +45,20 @@ const STORAGE_REPORT_KEY = 'natlog_pipeline_report_v2';
 type AppView = 'builder' | 'tracker' | 'reports' | 'contracts';
 type MobilePane = 'edit' | 'preview';
 
+const STORAGE_MARCYRL_SEED_FLAG = 'natlog_marcyrl_recorded_v1';
+
 function loadStoredInvoices(): Invoice[] {
   try {
     const raw = localStorage.getItem(STORAGE_INVOICES_KEY);
     if (!raw) return INITIAL_INVOICES;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_INVOICES;
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return INITIAL_INVOICES;
+    }
+    const hasMarcyrl = parsed.some(
+      (doc: Invoice) => doc?.id === MARCYRL_QUOTATION_SEED.id
+    );
+    return hasMarcyrl ? parsed : [MARCYRL_QUOTATION_SEED, ...parsed];
   } catch {
     return INITIAL_INVOICES;
   }
@@ -95,6 +111,18 @@ export default function App() {
 
   const [activeInvoiceId, setActiveInvoiceId] = useState<string>(() => {
     const initial = loadStoredInvoices();
+    try {
+      const alreadyFocused = localStorage.getItem(STORAGE_MARCYRL_SEED_FLAG);
+      if (
+        !alreadyFocused &&
+        initial.some((doc) => doc.id === MARCYRL_QUOTATION_SEED.id)
+      ) {
+        localStorage.setItem(STORAGE_MARCYRL_SEED_FLAG, '1');
+        return MARCYRL_QUOTATION_SEED.id;
+      }
+    } catch {
+      // Ignore storage errors
+    }
     return initial[0]?.id ?? '';
   });
   const [activeContractId, setActiveContractId] = useState<string>(() => {
@@ -105,6 +133,51 @@ export default function App() {
   const [view, setView] = useState<AppView>('builder');
   const [trackerFilter, setTrackerFilter] = useState<StatusFilter>('all');
   const [mobilePane, setMobilePane] = useState<MobilePane>('edit');
+
+  const [googleUser, setGoogleUser] = useState<User | null>(null);
+  const [googleToken, setGoogleToken] = useState<string | null>(null);
+  const [needsAuth, setNeedsAuth] = useState<boolean>(true);
+  const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
+
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      (user, token) => {
+        setGoogleUser(user);
+        setGoogleToken(token);
+        setNeedsAuth(false);
+      },
+      () => {
+        setGoogleToken(null);
+        setNeedsAuth(true);
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  const handleGoogleSignIn = async (): Promise<string | null> => {
+    setIsSigningIn(true);
+    try {
+      const res = await googleSignIn();
+      if (res) {
+        setGoogleUser(res.user);
+        setGoogleToken(res.accessToken);
+        setNeedsAuth(false);
+        return res.accessToken;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleGoogleSignOut = async (): Promise<void> => {
+    await logoutGoogle();
+    setGoogleUser(null);
+    setGoogleToken(null);
+    setNeedsAuth(true);
+  };
 
   useEffect(() => {
     try {
@@ -252,6 +325,13 @@ export default function App() {
       dueDate: addDaysToIso(today, 14),
       paidDate: undefined,
       exportDetails: {...EMPTY_EXPORT_DETAILS, ...(source.exportDetails ?? {})},
+      mealComponents: source.mealComponents?.map((m) => ({
+        ...m,
+        id: createNewId('mc'),
+      })),
+      supplierCommitments: source.supplierCommitments
+        ? [...source.supplierCommitments]
+        : undefined,
       items: source.items.map((item) => ({...item, id: createNewId('li')})),
       notes: `${DOCUMENT_TYPES[nextType].labelAr} صادر بناءً على المستند المرجعي (${source.invoiceNumber}).`,
       updatedAt: new Date().toISOString(),
@@ -302,6 +382,13 @@ export default function App() {
       dueDate: addDaysToIso(today, 14),
       paidDate: undefined,
       exportDetails: {...EMPTY_EXPORT_DETAILS, ...(source.exportDetails ?? {})},
+      mealComponents: source.mealComponents?.map((m) => ({
+        ...m,
+        id: createNewId('mc'),
+      })),
+      supplierCommitments: source.supplierCommitments
+        ? [...source.supplierCommitments]
+        : undefined,
       items: source.items.map((item) => ({...item, id: createNewId('li')})),
       updatedAt: new Date().toISOString(),
     };
@@ -391,19 +478,45 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: Mobile Navigation + Primary Action */}
+          {/* Zone 3: Mobile Navigation + Google Account + Primary Action */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
             <select
               aria-label="التنقل السريع"
               value={view}
               onChange={(e) => setView(e.target.value as AppView)}
-              className="md:hidden px-2 py-1 text-base sm:text-xs font-medium text-white bg-[#13315C] border border-[#1D4E89] rounded-lg cursor-pointer max-w-[130px]"
+              className="md:hidden px-2 py-1 text-base sm:text-xs font-medium text-white bg-[#13315C] border border-[#1D4E89] rounded-lg cursor-pointer max-w-[120px]"
             >
               <option value="builder">المستندات</option>
               <option value="tracker">المتابعة ({invoices.length})</option>
               <option value="reports">التقارير</option>
               <option value="contracts">العقود</option>
             </select>
+
+            <div className="hidden sm:flex items-center">
+              {needsAuth || !googleToken ? (
+                <GoogleSignInButton
+                  onClick={() => {
+                    void handleGoogleSignIn();
+                  }}
+                  loading={isSigningIn}
+                  compact
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleGoogleSignOut();
+                  }}
+                  title={`متصل بحساب ${googleUser?.email || 'Google'} — اضغط للخروج`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-emerald-100 bg-[#14532D] border border-emerald-500/40 rounded-lg hover:bg-[#052E16] cursor-pointer whitespace-nowrap"
+                >
+                  <span className="truncate max-w-[110px]">
+                    {googleUser?.displayName || 'Drive متصل'}
+                  </span>
+                  <LogOut className="w-3 h-3 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+            </div>
 
             <button
               type="button"
@@ -434,6 +547,11 @@ export default function App() {
             contracts={contracts}
             activeContractId={activeContractId}
             sender={defaultSender}
+            googleUser={googleUser}
+            accessToken={googleToken}
+            isSigningIn={isSigningIn}
+            onGoogleSignIn={handleGoogleSignIn}
+            onGoogleSignOut={handleGoogleSignOut}
             onSelectContract={setActiveContractId}
             onCreateContract={(newDoc) => {
               setContracts((prev) => [newDoc, ...prev]);
@@ -568,6 +686,11 @@ export default function App() {
                 invoice={activeInvoice}
                 allDocuments={invoices}
                 savedClients={savedClients}
+                googleUser={googleUser}
+                accessToken={googleToken}
+                isSigningIn={isSigningIn}
+                onGoogleSignIn={handleGoogleSignIn}
+                onGoogleSignOut={handleGoogleSignOut}
                 onChange={handleUpdateInvoice}
                 onPromoteDocument={handlePromoteDocument}
                 onSaveSenderDefaults={(sender) => setDefaultSender({...sender})}
@@ -582,6 +705,18 @@ export default function App() {
             >
               <InvoicePreview
                 invoice={activeInvoice}
+                accessToken={googleToken}
+                onGoogleSignIn={handleGoogleSignIn}
+                onAttachDriveFile={(file) =>
+                  handleUpdateInvoice({
+                    ...activeInvoice,
+                    driveAttachments: [
+                      ...(activeInvoice.driveAttachments ?? []),
+                      file,
+                    ],
+                    updatedAt: new Date().toISOString(),
+                  })
+                }
                 onPromoteDocument={handlePromoteDocument}
                 onUpdateAppearance={(patch) =>
                   handleUpdateInvoice({

@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {User} from 'firebase/auth';
 import {
   ArrowDown,
   ArrowLeft,
@@ -49,12 +50,18 @@ import {
   formatCurrency,
   generateNextDocumentNumber,
 } from '../utils/invoiceMath';
+import {DriveAttachmentsSection} from './DriveAttachmentsSection';
 import {StatusSegmentedControl} from './StatusControl';
 
 interface InvoiceEditorProps {
   invoice: Invoice;
   allDocuments: Invoice[];
   savedClients: ClientDetails[];
+  googleUser: User | null;
+  accessToken: string | null;
+  isSigningIn: boolean;
+  onGoogleSignIn: () => Promise<string | null>;
+  onGoogleSignOut: () => Promise<void>;
   onChange: (updated: Invoice) => void;
   onPromoteDocument: (sourceId: string) => void;
   onSaveSenderDefaults: (sender: SenderProfile) => void;
@@ -71,6 +78,11 @@ export function InvoiceEditor({
   invoice,
   allDocuments,
   savedClients,
+  googleUser,
+  accessToken,
+  isSigningIn,
+  onGoogleSignIn,
+  onGoogleSignOut,
   onChange,
   onPromoteDocument,
   onSaveSenderDefaults,
@@ -1185,6 +1197,180 @@ export function InvoiceEditor({
 
       <hr className="border-slate-200" />
 
+      {/* 3B. Meal Specifications & Supplier Commitments (for Catering / Food Supply Quotes) */}
+      {(invoice.activityCategory !== 'agro' ||
+        (invoice.mealComponents && invoice.mealComponents.length > 0) ||
+        (invoice.supplierCommitments &&
+          invoice.supplierCommitments.length > 0)) && (
+        <>
+          <section aria-labelledby="section-meal-specs" className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2
+                  id="section-meal-specs"
+                  className="text-base font-semibold text-slate-900"
+                >
+                  مكونات الوجبة والتزامات التوريد
+                </h2>
+                <p className="text-xs text-slate-500">
+                  تظهر كجدول مواصفات تفصيلي والتزامات المورد داخل العرض والـ PDF
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  updateField('mealComponents', [
+                    ...(invoice.mealComponents ?? []),
+                    {id: createNewId('mc'), item: '', quantityOrWeight: ''},
+                  ])
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0B2545] bg-[#EFF4F9] border border-[#1D4E89]/25 rounded-lg hover:bg-sky-100 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>إضافة مكون للوجبة</span>
+              </button>
+            </div>
+
+            {invoice.mealComponents && invoice.mealComponents.length > 0 && (
+              <div className="space-y-2">
+                {invoice.mealComponents.map((comp, idx) => (
+                  <div
+                    key={comp.id}
+                    className="grid grid-cols-12 gap-2 items-center p-2 bg-slate-50 border border-slate-200 rounded-lg"
+                  >
+                    <span className="col-span-1 text-center font-mono text-xs text-slate-500">
+                      {idx + 1}
+                    </span>
+                    <input
+                      type="text"
+                      aria-label={`الصنف الغذائي ${idx + 1}`}
+                      value={comp.item}
+                      onChange={(e) =>
+                        updateField(
+                          'mealComponents',
+                          (invoice.mealComponents ?? []).map((c) =>
+                            c.id === comp.id ? {...c, item: e.target.value} : c
+                          )
+                        )
+                      }
+                      placeholder="الصنف الغذائي (مثال: بطاطس)"
+                      className="col-span-6 px-2.5 py-1.5 text-base lg:text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-[#0B2545]"
+                    />
+                    <input
+                      type="text"
+                      aria-label={`الوزن أو الكمية ${idx + 1}`}
+                      value={comp.quantityOrWeight}
+                      onChange={(e) =>
+                        updateField(
+                          'mealComponents',
+                          (invoice.mealComponents ?? []).map((c) =>
+                            c.id === comp.id
+                              ? {...c, quantityOrWeight: e.target.value}
+                              : c
+                          )
+                        )
+                      }
+                      placeholder="الوزن / الكمية (مثال: 60 جرام)"
+                      className="col-span-4 px-2.5 py-1.5 text-base lg:text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-[#0B2545]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateField(
+                          'mealComponents',
+                          (invoice.mealComponents ?? []).filter(
+                            (c) => c.id !== comp.id
+                          )
+                        )
+                      }
+                      title="حذف المكون"
+                      aria-label={`حذف ${comp.item || 'المكون'}`}
+                      className="col-span-1 p-1 text-slate-400 hover:text-red-600 cursor-pointer flex justify-center"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0">
+                <label htmlFor="supply-schedule" className={labelBaseClass}>
+                  بيان الكميات ودورية التوريد
+                </label>
+                <input
+                  id="supply-schedule"
+                  type="text"
+                  value={invoice.supplyScheduleNote ?? ''}
+                  onChange={(e) =>
+                    updateField('supplyScheduleNote', e.target.value)
+                  }
+                  placeholder="مثال: 1,200 وجبة يومياً وفقاً لجدول التشغيل"
+                  className={inputBaseClass}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label htmlFor="vat-note" className={labelBaseClass}>
+                  ملاحظة الضريبة التجارية
+                </label>
+                <input
+                  id="vat-note"
+                  type="text"
+                  value={invoice.vatExclusionNote ?? ''}
+                  onChange={(e) =>
+                    updateField('vatExclusionNote', e.target.value)
+                  }
+                  placeholder="مثال: الأسعار غير شاملة ضريبة القيمة المضافة"
+                  className={inputBaseClass}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0">
+                <label htmlFor="supplier-commitments" className={labelBaseClass}>
+                  التزامات الشركة الموردة (سطر لكل التزام)
+                </label>
+                <textarea
+                  id="supplier-commitments"
+                  rows={4}
+                  value={(invoice.supplierCommitments ?? []).join('\n')}
+                  onChange={(e) => {
+                    const lines = e.target.value
+                      .split('\n')
+                      .map((l) => l.trimStart())
+                      .filter((l) => l.length > 0);
+                    updateField('supplierCommitments', lines);
+                  }}
+                  placeholder="اكتب كل التزام في سطر مستقل"
+                  className={inputBaseClass}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label htmlFor="closing-statement" className={labelBaseClass}>
+                  العبارة الختامية للعرض
+                </label>
+                <textarea
+                  id="closing-statement"
+                  rows={4}
+                  value={invoice.closingStatement ?? ''}
+                  onChange={(e) =>
+                    updateField('closingStatement', e.target.value)
+                  }
+                  placeholder="وتتشرف الشركة الوطنية اللوجيستية بالتعاون مع..."
+                  className={inputBaseClass}
+                />
+              </div>
+            </div>
+          </section>
+
+          <hr className="border-slate-200" />
+        </>
+      )}
+
       {/* 4. Discounts & Tax */}
       <section aria-labelledby="section-discounts-tax" className="min-w-0">
         <h2
@@ -1647,6 +1833,19 @@ export function InvoiceEditor({
           </div>
         </div>
       </section>
+
+      <hr className="border-slate-200" />
+
+      {/* 7. Google Drive Attachments via Google Picker */}
+      <DriveAttachmentsSection
+        attachments={invoice.driveAttachments ?? []}
+        googleUser={googleUser}
+        accessToken={accessToken}
+        isSigningIn={isSigningIn}
+        onSignIn={onGoogleSignIn}
+        onSignOut={onGoogleSignOut}
+        onChangeAttachments={(next) => updateField('driveAttachments', next)}
+      />
     </div>
   );
 }

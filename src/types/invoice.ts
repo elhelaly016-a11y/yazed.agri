@@ -242,12 +242,27 @@ export interface SenderProfile {
   eSignatureCustomImage: string;
 }
 
+export interface DriveAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  url: string;
+  sizeBytes?: number;
+  pickedAt: string;
+}
+
 export interface ClientDetails {
   name: string;
   contactPerson: string;
   taxId: string;
   email: string;
   address: string;
+}
+
+export interface MealComponentSpec {
+  id: string;
+  item: string;
+  quantityOrWeight: string;
 }
 
 export interface Invoice {
@@ -274,6 +289,11 @@ export interface Invoice {
   showEnglishName: boolean;
   showElectronicSignature: boolean;
   exportDetails: ExportLogisticsDetails;
+  mealComponents?: MealComponentSpec[];
+  supplyScheduleNote?: string;
+  vatExclusionNote?: string;
+  supplierCommitments?: string[];
+  closingStatement?: string;
   sender: SenderProfile;
   client: ClientDetails;
   items: LineItem[];
@@ -284,6 +304,7 @@ export interface Invoice {
   taxRate: number;
   notes: string;
   paymentTerms: string;
+  driveAttachments?: DriveAttachment[];
   updatedAt: string;
 }
 
@@ -331,6 +352,7 @@ export interface ContractDocument {
   accentColor: AccentColorKey;
   showEnglishName: boolean;
   showElectronicSignature: boolean;
+  driveAttachments?: DriveAttachment[];
   updatedAt: string;
 }
 

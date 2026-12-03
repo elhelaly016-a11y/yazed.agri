@@ -1,10 +1,18 @@
 import {useRef, useState} from 'react';
-import {ArrowLeft, Check, Download, Printer, Sprout} from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  CloudUpload,
+  Download,
+  Printer,
+  Sprout,
+} from 'lucide-react';
 import {
   ACCENT_COLORS,
   AccentColorKey,
   ACTIVITY_CATEGORIES,
   DOCUMENT_TYPES,
+  DriveAttachment,
   Invoice,
   PAYMENT_METHODS,
 } from '../types/invoice';
@@ -14,13 +22,18 @@ import {
   formatCurrency,
   formatDateShort,
 } from '../utils/invoiceMath';
-import {exportInvoiceToPdf} from '../utils/pdfExport';
+import {uploadPdfToGoogleDrive} from '../utils/googlePicker';
+import {exportInvoiceToPdf, exportInvoiceToPdfBlob} from '../utils/pdfExport';
 import {BillOfLadingHeader} from './BillOfLadingHeader';
+import {DriveConfirmModal} from './DriveConfirmModal';
 import {ElectronicSignatureBlock} from './ElectronicSignatureBlock';
 import {STATUS_META} from './StatusControl';
 
 interface InvoicePreviewProps {
   invoice: Invoice;
+  accessToken: string | null;
+  onGoogleSignIn: () => Promise<string | null>;
+  onAttachDriveFile: (file: DriveAttachment) => void;
   onPromoteDocument: (sourceId: string) => void;
   onUpdateAppearance: (patch: {
     accentColor?: AccentColorKey;
@@ -32,11 +45,18 @@ interface InvoicePreviewProps {
 
 export function InvoicePreview({
   invoice,
+  accessToken,
+  onGoogleSignIn,
+  onAttachDriveFile,
   onPromoteDocument,
   onUpdateAppearance,
 }: InvoicePreviewProps) {
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState(false);
+  const [confirmSaveDrive, setConfirmSaveDrive] = useState(false);
+  const [savingDrive, setSavingDrive] = useState(false);
+  const [savedDrive, setSavedDrive] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
   const [logoError, setLogoError] = useState(false);
   const sheetRef = useRef<HTMLElement>(null);
 
@@ -65,6 +85,55 @@ export function InvoicePreview({
       setTimeout(() => setExported(false), 2000);
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleRequestSaveToDrive = async () => {
+    setDriveError(null);
+    let token = accessToken;
+    if (!token) {
+      token = await onGoogleSignIn();
+      if (!token) return;
+    }
+    setConfirmSaveDrive(true);
+  };
+
+  const handleConfirmSaveToDrive = async () => {
+    setDriveError(null);
+    let token = accessToken;
+    if (!token) {
+      token = await onGoogleSignIn();
+      if (!token) {
+        setConfirmSaveDrive(false);
+        return;
+      }
+    }
+
+    setSavingDrive(true);
+    try {
+      const {blob, fileName} = await exportInvoiceToPdfBlob(
+        invoice,
+        sheetRef.current
+      );
+      const uploaded = await uploadPdfToGoogleDrive({
+        accessToken: token,
+        blob,
+        fileName,
+        description: `${docMeta.labelAr} (${invoice.invoiceNumber}) — ${invoice.client.name || 'عميل'}`,
+      });
+      onAttachDriveFile(uploaded);
+      setConfirmSaveDrive(false);
+      setSavedDrive(true);
+      setTimeout(() => setSavedDrive(false), 2500);
+    } catch (err) {
+      setDriveError(
+        err instanceof Error
+          ? err.message
+          : 'تعذّر حفظ المستند في Google Drive.'
+      );
+      setConfirmSaveDrive(false);
+    } finally {
+      setSavingDrive(false);
     }
   };
 
@@ -175,8 +244,50 @@ export function InvoicePreview({
               </>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              void handleRequestSaveToDrive();
+            }}
+            disabled={savingDrive}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0B2545] bg-[#EFF4F9] border border-[#1D4E89]/30 rounded-lg hover:bg-sky-100 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {savedDrive ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                <span className="text-emerald-800">حُفظ في Drive</span>
+              </>
+            ) : (
+              <>
+                <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>حفظ في Drive</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
+
+      {driveError && (
+        <div className="no-print mb-3 px-3 py-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+          {driveError}
+        </div>
+      )}
+
+      <DriveConfirmModal
+        open={confirmSaveDrive}
+        mode="upload"
+        title="تأكيد الحفظ في Google Drive"
+        description="هل تريد إنشاء وحفظ نسخة PDF من هذا المستند داخل حساب Google Drive الخاص بك؟"
+        targetName={`${invoice.invoiceNumber || docMeta.prefix}.pdf`}
+        busy={savingDrive}
+        onConfirm={() => {
+          void handleConfirmSaveToDrive();
+        }}
+        onCancel={() => {
+          if (!savingDrive) setConfirmSaveDrive(false);
+        }}
+      />
 
       {/* Maritime Bill-of-Lading Paper Sheet */}
       <div className="print-only-container lg:flex-1 lg:overflow-y-auto min-w-0 max-w-full">
@@ -508,6 +619,88 @@ export function InvoicePreview({
               </table>
             </div>
 
+            {/* 3B. Meal Components Table & Daily Supply Quantities (if defined) */}
+            {invoice.mealComponents && invoice.mealComponents.length > 0 && (
+              <div
+                className="border overflow-hidden"
+                style={{borderColor: `${accent.hex}45`}}
+              >
+                <div
+                  className="px-3 py-1.5 text-white text-[10.5px] font-bold flex flex-wrap items-center justify-between gap-2"
+                  style={{backgroundColor: accent.secondaryHex}}
+                >
+                  <span>أولاً: تفاصيل ومكونات الوجبة اليومية</span>
+                  <span dir="ltr" className="font-mono text-[9.5px] opacity-90">
+                    DAILY MEAL SPECIFICATION
+                  </span>
+                </div>
+                <table className="w-full border-collapse text-right text-xs">
+                  <thead>
+                    <tr
+                      className="text-[10.5px] font-bold border-b"
+                      style={{
+                        backgroundColor: accent.softBg,
+                        color: accent.hex,
+                        borderColor: `${accent.hex}35`,
+                      }}
+                    >
+                      <th className="py-1.5 px-2.5 w-12 text-center border-l border-slate-200">
+                        م
+                      </th>
+                      <th className="py-1.5 px-3 border-l border-slate-200">
+                        الصنف الغذائي
+                      </th>
+                      <th className="py-1.5 px-3 w-[38%]">الوزن / الكمية</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {invoice.mealComponents.map((comp, idx) => (
+                      <tr key={comp.id}>
+                        <td className="py-1.5 px-2.5 text-center font-mono text-slate-600 border-l border-slate-200">
+                          {idx + 1}
+                        </td>
+                        <td className="py-1.5 px-3 font-semibold text-slate-900 border-l border-slate-200">
+                          {comp.item || '—'}
+                        </td>
+                        <td className="py-1.5 px-3 font-medium text-slate-800">
+                          {comp.quantityOrWeight || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {invoice.supplyScheduleNote && (
+                  <div
+                    className="px-3 py-2 border-t text-[11px] font-medium text-slate-800"
+                    style={{
+                      borderColor: `${accent.hex}35`,
+                      backgroundColor: accent.softBg,
+                    }}
+                  >
+                    <span className="font-bold" style={{color: accent.hex}}>
+                      ثانياً: الكميات ودورية التوريد:{' '}
+                    </span>
+                    <span>{invoice.supplyScheduleNote}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!invoice.mealComponents?.length && invoice.supplyScheduleNote && (
+              <div
+                className="px-3 py-2 border text-[11px] font-medium text-slate-800"
+                style={{
+                  borderColor: `${accent.hex}35`,
+                  backgroundColor: accent.softBg,
+                }}
+              >
+                <span className="font-bold" style={{color: accent.hex}}>
+                  بيان الكميات ودورية التوريد:{' '}
+                </span>
+                <span>{invoice.supplyScheduleNote}</span>
+              </div>
+            )}
+
             {/* 4. Totals & Payment Instructions Split Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
               <div
@@ -598,7 +791,9 @@ export function InvoicePreview({
                   <span className="font-display text-sm font-bold text-slate-900">
                     {invoice.status === 'paid'
                       ? 'الإجمالي المدفوع'
-                      : 'الإجمالي النهائي'}
+                      : invoice.docType === 'quote'
+                        ? 'إجمالي العرض التجاري'
+                        : 'الإجمالي النهائي'}
                   </span>
                   <span
                     dir="ltr"
@@ -608,8 +803,61 @@ export function InvoicePreview({
                     {formatCurrency(totals.total, invoice.currency)}
                   </span>
                 </div>
+
+                {invoice.vatExclusionNote && (
+                  <div className="pt-1.5 border-t border-slate-300/70 text-[10.5px] font-semibold text-amber-900">
+                    {invoice.vatExclusionNote}
+                  </div>
+                )}
               </div>
             </div>
+
+            {/* 4B. Supplier Commitments & Closing Statement */}
+            {((invoice.supplierCommitments &&
+              invoice.supplierCommitments.length > 0) ||
+              invoice.closingStatement) && (
+              <div
+                className="border overflow-hidden"
+                style={{borderColor: `${accent.hex}45`}}
+              >
+                {invoice.supplierCommitments &&
+                  invoice.supplierCommitments.length > 0 && (
+                    <div className="p-3 space-y-1.5 bg-white">
+                      <div
+                        className="text-[11px] font-bold"
+                        style={{color: accent.hex}}
+                      >
+                        رابعاً: التزامات الشركة الموردة
+                      </div>
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-800">
+                        {invoice.supplierCommitments.map((c, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5">
+                            <span
+                              className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-100 text-[#14532D] font-bold text-[10px] shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            >
+                              ✓
+                            </span>
+                            <span>{c}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                {invoice.closingStatement && (
+                  <div
+                    className="px-3 py-2 border-t text-[11px] font-semibold text-center leading-relaxed"
+                    style={{
+                      borderColor: `${accent.hex}35`,
+                      backgroundColor: accent.softBg,
+                      color: accent.darkHex,
+                    }}
+                  >
+                    «{invoice.closingStatement}»
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* 5. Electronic Signature & QR Verification Block */}

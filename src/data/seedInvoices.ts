@@ -190,7 +190,81 @@ export const DEFAULT_SENDER_PROFILE: SenderProfile = {
   eSignatureCustomImage: '',
 };
 
+export const MARCYRL_QUOTATION_SEED: Invoice = {
+  id: 'doc_qt_marcyrl',
+  docType: 'quote',
+  invoiceNumber: 'QT-2026-02',
+  linkedRefNumber: '',
+  blReference: 'CAT-QT-2602',
+  projectTitle: 'عرض سعر — توريد وجبات غذائية يومية لشركة ماركيرل (Marcyrl)',
+  portOfLoading: 'المطبخ المركزي — الشركة الوطنية اللوجيستية',
+  deliveryLocation: 'المنطقة الصناعية الثانية – بلوك 20005 – العبور',
+  incoterms: 'تسليم محلي (مقر العميل / المصنع)',
+  carrierOrVessel: 'أسطول النقل المجهز — الشركة الوطنية اللوجيستية',
+  activityCategory: 'catering',
+  brandSector: 'الشركة الوطنية اللوجيستية',
+  paymentMethod: 'bank_transfer',
+  status: 'sent',
+  issueDate: '2026-12-03',
+  dueDate: '2026-12-17',
+  currency: 'EGP',
+  accentColor: 'maritime',
+  showStatusStamp: true,
+  showEnglishName: true,
+  showElectronicSignature: true,
+  exportDetails: {...EMPTY_EXPORT_DETAILS},
+  mealComponents: [
+    {id: 'mc_marcyrl_1', item: 'بطاطس', quantityOrWeight: '60 جرام'},
+    {id: 'mc_marcyrl_2', item: 'مسقعة', quantityOrWeight: '190 جرام'},
+    {id: 'mc_marcyrl_3', item: 'سلطة طازجة', quantityOrWeight: 'حصة قياسية'},
+    {id: 'mc_marcyrl_4', item: 'خبز', quantityOrWeight: '3 أرغفة'},
+    {id: 'mc_marcyrl_5', item: 'ثمرة فاكهة طازجة', quantityOrWeight: '1 ثمرة'},
+  ],
+  supplyScheduleNote:
+    'الكمية اليومية: 1,200 وجبة · إجمالي التوريد: 1,200 وجبة يومياً · دورية التوريد: يومية وفقاً لجدول التشغيل المتفق عليه.',
+  vatExclusionNote:
+    '* ملاحظة: الأسعار الموضحة أعلاه غير شاملة ضريبة القيمة المضافة.',
+  supplierCommitments: [
+    'الالتزام التام بجودة وسلامة المواد الغذائية.',
+    'إعداد الوجبات وفقاً للاشتراطات الصحية والغذائية.',
+    'الالتزام بمواعيد وكميات التوريد المتفق عليها.',
+    'ضمان جودة التعبئة والتغليف والنقل والتسليم.',
+  ],
+  closingStatement:
+    'وتتشرف الشركة الوطنية اللوجيستية بالتعاون مع شركة ماركيرل، ونتطلع إلى بناء علاقة توريد مستمرة تقوم على الجودة والالتزام والثقة المتبادلة.',
+  sender: {...DEFAULT_SENDER_PROFILE},
+  client: {
+    name: 'شركة ماركيرل (Marcyrl)',
+    contactPerson: 'الأستاذة / جوليانا',
+    taxId: '',
+    email: '',
+    address: 'المنطقة الصناعية الثانية – بلوك 20005 – العبور',
+  },
+  items: [
+    {
+      id: 'li_marcyrl_1',
+      code: 'CAT-DAY-035',
+      description: 'توريد وجبات غذائية يومية متكاملة (شركة ماركيرل)',
+      details:
+        'بطاطس 60 جرام + مسقعة 190 جرام + سلطة طازجة + 3 أرغفة خبز + ثمرة فاكهة طازجة — دورية التوريد: يومية وفقاً لجدول التشغيل المتفق عليه',
+      unit: 'وجبة',
+      quantity: 1200,
+      rate: 35,
+    },
+  ],
+  discountType: 'percent',
+  discountValue: 0,
+  taxMode: 'exclusive',
+  taxLabel: 'ضريبة القيمة المضافة',
+  taxRate: 0,
+  notes:
+    'سعر الوجبة الواحدة: 35 جنيه مصري · إجمالي التوريد اليومي: 42,000 جنيه مصري (غير شامل ضريبة القيمة المضافة).',
+  paymentTerms: DEFAULT_BANK_PAYMENT_TERMS,
+  updatedAt: '2026-12-03T06:20:00Z',
+};
+
 export const INITIAL_INVOICES: Invoice[] = [
+  MARCYRL_QUOTATION_SEED,
   {
     id: 'doc_rfq_01',
     docType: 'rfq',
